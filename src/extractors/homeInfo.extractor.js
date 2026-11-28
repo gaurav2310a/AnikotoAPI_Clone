@@ -17,6 +17,7 @@
 
 import * as cheerio from "cheerio";
 import { fetchWithMirror } from "../helper/mirror.helper.js";
+import { extractSpotlight } from "./spotlight.extractor.js";
 
 // ══════════════════════════════════════════════════════════════
 // HOME INFO EXTRACTOR
@@ -38,35 +39,9 @@ const extractHomeInfo = async () => {
     const { data } = await fetchWithMirror("/home");
     const $ = cheerio.load(data);
 
-    const spotlights = [];
-    // NOTE: #hotest .swiper-slide.item = spotlight carousel on homepage
-    $("#hotest .swiper-slide.item").each((i, el) => {
-      const slug = $(el).find("a.play").attr("href")?.split("/watch/").pop() || "";
-      const poster = $(el).find(".image div").attr("style")?.match(/url\(['"]?(.+?)['"]?\)/)?.[1] || "";
-      const title = $(el).find("h2.title.d-title").text().trim() || "";
-      const japaneseTitle = $(el).find("h2.title.d-title").attr("data-jp") || "";
-      const description = $(el).find(".desc").text().trim() || "";
-      const rating = $(el).find("i.rating").text().trim() || "";
-      const quality = $(el).find("i.quality").text().trim() || "";
-      const sub = parseInt($(el).find("i.sub").text().trim()) || 0;
-      const dub = parseInt($(el).find("i.dub").text().trim()) || 0;
-      const date = $(el).find("i.date").text().trim() || "";
-
-      if (slug) {
-        spotlights.push({
-          slug,
-          poster,
-          title,
-          japaneseTitle,
-          description,
-          rating,
-          quality,
-          sub,
-          dub,
-          date
-        });
-      }
-    });
+    // Use the same maintained extractor as GET /api/spotlight.
+    // This prevents the aggregate homepage endpoint from using stale selectors.
+    const spotlights = await extractSpotlight();
 
     const trending = [];
     // NOTE: Dual selector — .section-updated = new layout, #recent-update = old layout
