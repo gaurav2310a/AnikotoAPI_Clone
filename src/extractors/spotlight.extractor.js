@@ -1,91 +1,92 @@
 /*
- * ======= • ======= • ======= • ======= • =======• =======
  * AniKotoAPI — spotlight.extractor.js
- * Repository: https://github.com/gaurav2310a/AnikotoAPI_Clone
- *
- * @description
- *   Extracts spotlight/featured anime items from the homepage.
- *   Scrapes the "hottest" carousel section for trending anime.
- *
- * @exports
- *   extractSpotlight
- *
- * @author  Gaurav
- * @license MIT
- * ======= • ======= • ======= • ======= • =======• =======
+ * Extracts featured anime from the homepage spotlight carousel.
  */
 
 import * as cheerio from "cheerio";
-import { URLS } from "../configs/dataUrl.js";
 import { fetchWithMirror } from "../helper/mirror.helper.js";
 
-// ══════════════════════════════════════════════════════════════
-// SPOTLIGHT EXTRACTION
-// ══════════════════════════════════════════════════════════════
-
-// ---- FEATURE: Extract featured/spotlight anime from homepage ----
-/**
- * Fetches and parses the spotlight carousel from the homepage.
- * Returns an array of featured anime with metadata like poster, title,
- * rating, quality, and episode counts.
- *
- * @returns {Promise<Array<Object>>} Array of spotlight anime objects
- * @returns {string} return.slug - URL slug for the anime
- * @returns {string} return.poster - Poster image URL
- * @returns {string} return.title - English title
- * @returns {string} return.japaneseTitle - Japanese title
- * @returns {string} return.description - Short description
- * @returns {string} return.rating - Anime rating
- * @returns {string} return.quality - Video quality (e.g., HD)
- * @returns {number} return.sub - Subbed episode count
- * @returns {number} return.dub - Dubbed episode count
- * @returns {string} return.date - Release date
- *
- * @example
- *   const spotlights = await extractSpotlight();
- *   console.log(spotlights[0].title);
- */
 const extractSpotlight = async () => {
-  try {
-    const { data } = await fetchWithMirror("/home");
-    const $ = cheerio.load(data);
+  const { data } = await fetchWithMirror("/home");
+  const $ = cheerio.load(data);
+  const spotlights = [];
+  const seen = new Set();
 
-    const spotlights = [];
+  // The source site has changed its carousel markup over time. Start with
+  // known carousel containers, then fall back to watch links inside slides.
+  const cards = $(
+    "#hotest .swiper-slide.item, #hotest .swiper-slide, " +
+    ".swiper-slide.item, .swiper-slide, .spotlight-item, article"
+  );
 
-    $("#hotest .swiper-slide.item").each((i, el) => {
-      const slug = $(el).find("a.play").attr("href")?.split("/watch/").pop() || "";
-      const poster = $(el).find(".image div").attr("style")?.match(/url\(['"]?(.+?)['"]?\)/)?.[1] || "";
-      const title = $(el).find("h2.title.d-title").text().trim() || "";
-      const japaneseTitle = $(el).find("h2.title.d-title").attr("data-jp") || "";
-      const description = $(el).find(".desc").text().trim() || "";
-      const rating = $(el).find("i.rating").text().trim() || "";
-      const quality = $(el).find("i.quality").text().trim() || "";
-      const sub = parseInt($(el).find("i.sub").text().trim()) || 0;
-      const dub = parseInt($(el).find("i.dub").text().trim()) || 0;
-      const date = $(el).find("i.date").text().trim() || "";
+  const candidates = cards.length
+    ? cards.toArray()
+    : $('a[href*="/watch/"]').toArray().map((link) =>
+        $(link).closest(".item, article, li, [class*='slide']").get(0) || $(link).parent().get(0)
+      );
 
-      if (slug) {
-        spotlights.push({
-          slug,
-          poster,
-          title,
-          japaneseTitle,
-          description,
-          rating,
-          quality,
-          sub,
-          dub,
-          date
-        });
-      }
+  for (const element of candidates) {
+    const card = $(element);
+    const link = card.find('a[href*="/watch/"]').first();
+    const href = link.attr("href") || "";
+    const match = href.match(/\/watch\/([^/?#]+)/);
+    const slug = match?.[1] || "";
+    if (!slug || seen.has(slug)) continue;
+
+    const titleNode = card.find(
+      "h1, h2.title, h2, h3, .title, .name, [data-jp]"
+    ).filter((_, node) => $(node).text().trim()).first();
+
+    const title = (
+      titleNode.text().trim() ||
+      link.attr("title") ||
+      link.attr("aria-label") ||
+      ""
+    );
+    const japaneseTitle =
+      titleNode.attr("data-jp") ||
+      card.find("[data-jp]").first().attr("data-jp") ||
+      "";
+
+    const image = card.find("img").first();
+    const imageStyle =
+      card.find(".image div[style], [style*='background-image']").first().attr("style") || "";
+    const stylePoster = imageStyle.match(/url\((?:['"])?(.*?)(?:['"])?\)/i)?.[1] || "";
+    const poster =
+      image.attr("data-src") ||
+      image.attr("data-lazy-src") ||
+      image.attr("data-original") ||
+      image.attr("src") ||
+      stylePoster ||
+      "";
+
+    const text = (selector) => card.find(selector).first().text().trim();
+    const description = text(".desc, .description, .synopsis");
+    const rating = text("i.rating, .rating, [class*='rating']");
+    const quality = text("i.quality, .quality, [class*='quality']") || "HD";
+    const sub = parseInt(text("i.sub, .sub, [class*='sub']"), 10) || 0;
+    const dub = parseInt(text("i.dub, .dub, [class*='dub']"), 10) || 0;
+    const date = text("i.date, .date, [class*='date']");
+
+    // Avoid returning unrelated carousel/navigation slides.
+    if (!title && !poster) continue;
+
+    seen.add(slug);
+    spotlights.push({
+      slug,
+      poster,
+      title,
+      japaneseTitle,
+      description,
+      rating,
+      quality,
+      sub,
+      dub,
+      date,
     });
-
-    return spotlights;
-  } catch (error) {
-    throw error;
   }
+
+  return spotlights;
 };
 
 export { extractSpotlight };
-
-// ══════════════════════════════════════════════════════════════ END: spotlight.extractor.js
